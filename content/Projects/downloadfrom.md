@@ -1,6 +1,6 @@
 ---
 title: "DownloadFrom"
-description: "Edge-hosted universal media downloader web app with multi-engine API failover, strict MIME validation, PWA caching, and clean routing."
+description: "Edge-hosted media downloader web app with multi-engine API failover, strict MIME validation, PWA caching, and clean routing."
 type: "web-app"
 status: "beta"
 links:
@@ -19,68 +19,134 @@ draft: false
 
 ## Overview: The Motivation
 
-Most web-based media downloaders are notoriously frustrating: they are weighed down by spammy redirect ads, broken scrapers, and fragile backends that crash the moment social platforms update their internal APIs. Furthermore, when upstream APIs fail, naive tools often trigger corrupt `.mp4.txt` downloads that confuse users.
+Most web-based media downloaders are frustrating to use. They often rely on intrusive advertisements, unreliable extraction services, and fragile backends that stop working whenever social platforms update their systems.
 
-I built DownloadFrom as a static, privacy-first, zero-framework web client that resolves these issues. Hosted on Cloudflare's edge network, it combines an automatic multi-engine failover cluster with strict client-side MIME type validation and offline PWA capabilities.
+Another common problem is failed downloads that generate corrupted files, such as `.mp4.txt`, instead of actual media files.
+
+I built DownloadFrom to provide a cleaner and more reliable alternative. It is a lightweight, privacy-conscious web application built with vanilla JavaScript and hosted on Cloudflare Pages.
+
+The application uses multiple extraction services, automatic failover, strict content-type validation, and Progressive Web App (PWA) capabilities to improve the overall downloading experience.
+
+**Note:** Platform compatibility varies. YouTube downloading is currently not supported. Other platform integrations may also experience temporary interruptions depending on upstream service availability.
 
 ## Architecture & Edge Deployment
 
-The frontend runs with zero heavy runtime frameworks (no React or Vue), compiling down to pure Vanilla HTML, modern CSS, and modular JavaScript. This ensures sub-second page loads, minimal memory usage, and full edge compatibility:
+The frontend uses vanilla HTML, modern CSS, and modular JavaScript without heavyweight frameworks such as React or Vue.
 
-- **Hosting & Routing**: Deployed on Cloudflare Pages with `_redirects` rules providing clean, extensionless platform URLs (e.g. `/youtube-video-downloader`).
-- **Security & Headers**: Configured via `_headers` with strict Content Security Policies, CORS boundaries, and HTTP response caching.
-- **Offline Reliability**: Backed by a Progressive Web App manifest (`manifest.json`) and a Service Worker (`sw.js`) that caches core UI assets for instant second-visit loading.
+This keeps the application lightweight, reduces unnecessary dependencies, and helps deliver a responsive experience across desktop and mobile devices.
 
+- **Hosting & Routing:** Deployed on Cloudflare Pages, with `_redirects` rules supporting clean, extensionless platform URLs.
+- **Security & Headers:** Uses Cloudflare Pages `_headers` configuration for security headers, Content Security Policy, and caching policies.
+- **Offline Experience:** Includes a Progressive Web App manifest (`manifest.json`) and a Service Worker (`sw.js`) that cache essential interface assets for faster repeat visits.
 
+The application interface is hosted separately from the external extraction services used to process media URLs.
 
-## Multi-Engine Failover Cluster
+## Multi-Engine Failover System
 
-Social platform media endpoints change constantly. To maintain high service uptime without manual intervention, `js/extractor.js` manages a prioritized cluster failover engine:
+Social media platforms frequently change their media delivery systems. A downloader that depends on a single extraction service can become unreliable when that service experiences downtime or API changes.
 
-```
+DownloadFrom uses a prioritized multi-engine extraction system managed by `js/extractor.js`.
+
+```text
 [User Request]
-       │
-       ▼
-[Primary Railway Backend] ──── (Success: Return Stream)
-       │ (Timeout / Rate Limit / Error)
-       ▼
-[Cobalt Universal API]    ──── (Success: Return Stream)
-       │ (Failover)
-       ▼
-[Platform-Specific APIs]  ──── (Tikwm / VxTwitter / Reddit / Invidious)
-       │ (All Failed)
-       ▼
-[Actionable Error Modal]
+       |
+       v
+[Primary Railway Backend]
+       |
+       | Timeout / Rate Limit / Server Error
+       v
+[Cobalt Universal API]
+       |
+       | Failover
+       v
+[Platform-Specific APIs]
+       |
+       +-- Tikwm
+       +-- VxTwitter
+       +-- Reddit
+       +-- Invidious (not currently enabled for YouTube support)
+       |
+       v
+[Actionable Error Message]
 ```
 
-When a user submits a media link, the extractor attempts resolution against the primary backend. If that endpoint returns HTTP 429 (rate limit), 5xx (server error), or a network timeout, the client automatically cascades to secondary public and dedicated platform extractors. The failover process happens in milliseconds behind an animated progress indicator.
+When a user submits a supported media URL, the application attempts to resolve it through the configured extraction services.
+
+If the primary service fails because of a timeout, rate limit, server error, or network issue, the application can attempt another available extraction engine.
+
+If all configured services fail, users receive an error message instead of an invalid download.
+
+Actual availability depends on the individual extraction service and the platform being accessed.
 
 ## Strict Content-Type Validation
 
-A common flaw in web downloaders is the dreaded `.mp4.txt` bug: when an upstream service returns an error payload (formatted as JSON or HTML), naive scripts treat the response text as binary data and initiate a download with a video extension.
+One common problem with online downloaders is the creation of corrupted files when an extraction service returns an error response instead of actual media.
 
-DownloadFrom eliminates this in `js/app.js`:
+For example, an API might return a JSON or HTML error message while the frontend incorrectly treats it as a video file.
 
-1. **Header Inspection**: Before converting the response to a Blob or creating an anchor download link, the client reads the `Content-Type` response header.
-2. **Payload Verification**: If the content type indicates `application/json` or `text/html`, the script parses the error payload instead of generating a file.
-3. **User Feedback**: The application displays an informative modal explaining the issue (such as private media, age restriction, or rate limits) rather than saving an unplayable, corrupt file to the user's disk.
+DownloadFrom addresses this issue through content-type validation in `js/app.js`.
+
+The process includes:
+
+1. **Header Inspection:** Checks the response `Content-Type` before processing the response as downloadable media.
+2. **Payload Verification:** Identifies JSON and HTML error responses rather than treating them as video files.
+3. **User Feedback:** Displays an informative error message for failed requests, unsupported content, private media, or temporary service interruptions.
+
+This helps prevent invalid downloads and improves the reliability of the application.
 
 ## Glassmorphic UI & Usability
 
-The interface emphasizes speed and focus, utilizing a Dark Teal glassmorphic design system:
+DownloadFrom uses a dark teal glassmorphic design system focused on simplicity and usability.
 
-- **One-Click Clipboard Paste**: Integrates `navigator.clipboard.readText()` to allow instant pasting of copied URLs with a single tap, bypassing mobile long-press menus.
-- **Platform Selector Chips**: Quick-filter chips allow users to jump directly to dedicated landing pages optimized for specific services (YouTube, Instagram Reels, TikTok without watermark, X/Twitter, Reddit, Pinterest, LinkedIn, and Threads).
-- **Responsive Layout**: Fluid typography and flexbox/grid containers built in pure CSS without external utility libraries.
+Key interface features include:
+
+- **One-Click Clipboard Paste:** Uses the browser Clipboard API, where supported and permission is granted, to make pasting copied media URLs easier.
+- **Platform Selector Chips:** Provides shortcuts to available platform-specific downloader pages.
+- **Responsive Design:** Uses modern CSS, Flexbox, and Grid to maintain a consistent experience across desktop and mobile devices.
+- **Actionable Error Messages:** Explains why a download could not be processed instead of silently failing.
 
 ## Multilingual SEO & Structured Data
 
-To capture organic global search queries across regional platforms, `js/seo.js` dynamically coordinates localization:
+DownloadFrom includes a multilingual SEO system managed through `js/seo.js`.
 
-- **Supported Languages**: English, Spanish, Hindi, French, and German.
-- **Dynamic Meta & JSON-LD**: Injects search-engine-compliant `SoftwareApplication` and `FAQPage` structured data matching the user's active locale.
-- **Semantic Landing Pages**: Generates specialized platform hubs in `/pages/` with descriptive headings, usage steps, and platform-specific tips.
+The application is designed to serve users across multiple language markets.
+
+Supported languages:
+
+- English
+- Spanish
+- Hindi
+- French
+- German
+
+Additional SEO features include:
+
+- Dynamically generated page metadata.
+- Localized page titles and descriptions.
+- SoftwareApplication structured data.
+- FAQPage structured data.
+- Dedicated platform-specific landing pages.
+
+These features help search engines understand the application's purpose and its supported functionality.
+
+Platform-specific pages should accurately describe current compatibility. YouTube must not be advertised as a supported downloader while its functionality remains unavailable.
+
+## Platform Compatibility
+
+DownloadFrom integrates multiple extraction services for supported platforms.
+
+Compatibility can vary depending on upstream API availability, platform restrictions, and media privacy settings.
+
+YouTube downloading is currently unavailable and is not advertised as a supported feature.
+
+Users should check the actual platform availability before attempting a download.
 
 ## Access & Live Application
 
-DownloadFrom is deployed and hosted live at [downloadfrom.app](https://downloadfrom.app). It operates as a private, standalone media extraction client running on edge infrastructure.
+DownloadFrom is available at:
+
+[https://downloadfrom.app](https://downloadfrom.app)
+
+It is a lightweight, browser-based media downloader built with vanilla JavaScript and deployed on Cloudflare's edge infrastructure.
+
+The goal is simple: provide a cleaner, more accessible, and more reliable media downloading experience without unnecessary complexity.
